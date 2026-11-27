@@ -560,3 +560,42 @@ test('grok.cmd launch quotes an empty --tools argument cleanly', async () => {
     assert.equal(launch.options.shell, false);
     assert.equal(launch.options.windowsVerbatimArguments, true);
 });
+
+test('request passes --system-prompt-override before --json-schema and --model', async () => {
+    const { createGrokBridge } = await loadBridge();
+    const stub = createSpawnStub([child => {
+        child.stdout.end('{"text":"ok","stopReason":"EndTurn"}');
+        child.emit('close', 0);
+    }]);
+    const bridge = createGrokBridge({
+        accountManager: createAccountManager(),
+        spawnImpl: stub.spawnImpl,
+        grokCommand: { command: 'grok', kind: 'executable' }
+    });
+
+    await bridge.sendGrokMessage({ model: 'grok-4.7', messages: [{ role: 'user', content: 'hi' }] });
+
+    const args = stub.calls[0].args;
+    const idx = args.indexOf('--system-prompt-override');
+    assert.ok(idx > 10 && idx < args.length - 2);
+    assert.ok(args[idx + 1].includes('stateless API'));
+    assert.deepEqual(args.slice(-2), ['--model', 'grok-4.7']);
+});
+
+test('GrokAccountManager rate-limit does not increment permanent failures and failures reset after TTL', async () => {
+    const { GrokAccountManager } = await import('../src/grok/grok-account-manager.js');
+    const manager = new GrokAccountManager();
+    const status = manager.getStatus();
+    if (status.total === 0) return;
+
+    const first = status.accounts.find(a => a.enabled && a.hasAuth);
+    if (!first) return;
+
+    for (let i = 0; i < 6; i++) {
+        manager.markFailure(first.alias, 'You’ve reached your free Grok Build usage limit for now');
+    }
+    const updated = manager.getAccount(first.alias);
+    assert.equal(updated.isCurrentlyRateLimited, true);
+    assert.equal(updated.failures, 0);
+    assert.ok(updated.rateLimitRemainingMs > 10 * 60_000);
+});

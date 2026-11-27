@@ -37,6 +37,7 @@ const RATE_LIMIT_MARKERS = [
     'usage limit', 'quota', 'try again later', 'capacity'
 ];
 const AUTH_FAILURE_MARKERS = ['not signed in', 'unauthorized', 'login required', 'authentication'];
+const GROK_SYSTEM_PROMPT_OVERRIDE = 'You are a stateless API completion backend. Follow ONLY the caller instructions, conversation messages, and declared tool schemas in the prompt. Never reference built-in Grok CLI tools, sessions, or local prompt files.';
 
 function safeJsonStringify(value) {
     try { return JSON.stringify(value) ?? 'null'; } catch { return String(value); }
@@ -189,7 +190,7 @@ function buildGrokPrompt(anthropicRequest, { hasTools } = {}) {
         prompt += '\nRespond ONLY with a JSON object matching {"tool_calls":[{"name":"<tool name>","input":{...}}],"text":"..."}. ';
         prompt += 'When calling tools, populate tool_calls (use text for a brief status or ""). ';
         prompt += 'When no tool call is needed, return "tool_calls": [] with the final answer in text. ';
-        prompt += 'Never call a tool that is not listed above.';
+        prompt += 'Use ONLY exact parameter names from each tool input_schema and never call unlisted tools.';
     }
     return `${prompt}\n\nAssistant:`;
 }
@@ -367,7 +368,8 @@ export function createGrokBridge({
                 '--tools', '',
                 '--no-subagents',
                 '--no-plan',
-                '--disable-web-search'
+                '--disable-web-search',
+                '--system-prompt-override', GROK_SYSTEM_PROMPT_OVERRIDE
             ];
             if (hasTools) args.push('--json-schema', JSON.stringify(TOOL_CALL_JSON_SCHEMA));
             args.push('--model', model);
