@@ -9,7 +9,10 @@ import { logger } from '../utils/logger.js';
 
 const GROK_CONFIG_PATH = join(homedir(), '.antigravity-grok-accounts.json');
 const GROK_RATE_LIMIT_COOLDOWN = 120_000;
+const GROK_FAILURE_COOLDOWN = 30_000;
 const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
+const RATE_LIMIT_REASON = /rate.?limit|429|too many requests|usage limit|quota|try again later|capacity/i;
+
 
 export function hasGrokAuthFile(baseDir, existsSyncImpl = existsSync) {
     return existsSyncImpl(join(baseDir, '.grok', 'auth.json')) || existsSyncImpl(join(baseDir, 'auth.json'));
@@ -48,6 +51,7 @@ export class GrokAccountManager {
                 failures: 0,
                 isRateLimited: false,
                 rateLimitResetAt: null,
+                cooldownUntil: null,
                 error: null
             }));
             this.#strategy = data.strategy || 'round-robin';
@@ -84,6 +88,7 @@ export class GrokAccountManager {
         const available = this.#accounts.filter(account => {
             if (!account.enabled) return false;
             if (account.isRateLimited && account.rateLimitResetAt > Date.now()) return false;
+            if (account.cooldownUntil && account.cooldownUntil > Date.now()) return false;
             if (account.failures >= DEFAULT_MAX_CONSECUTIVE_FAILURES) return false;
             return this.#hasAuthFile(account.dir);
         });
@@ -110,12 +115,29 @@ export class GrokAccountManager {
         logger.warn(`[GrokAccountManager] ${alias} rate-limited: ${reason}`);
     }
 
+    markFailure(alias, reason) {
+        const account = this.#accounts.find(candidate => candidate.alias === alias);
+        if (!account) return;
+        account.failures = (account.failures || 0) + 1;
+        account.error = reason || null;
+        account.lastUsed = Date.now();
+        if (RATE_LIMIT_REASON.test(String(reason || ''))) {
+            account.isRateLimited = true;
+            account.rateLimitResetAt = Date.now() + GROK_RATE_LIMIT_COOLDOWN;
+            logger.warn(`[GrokAccountManager] ${alias} rate-limited: ${reason}`);
+        } else {
+            account.cooldownUntil = Date.now() + GROK_FAILURE_COOLDOWN;
+            logger.warn(`[GrokAccountManager] ${alias} failed: ${reason || 'unknown error'}`);
+        }
+    }
+
     markSuccess(alias) {
         const account = this.#accounts.find(candidate => candidate.alias === alias);
         if (!account) return;
         account.failures = 0;
         account.isRateLimited = false;
         account.rateLimitResetAt = null;
+        account.cooldownUntil = null;
         account.error = null;
         account.lastUsed = Date.now();
     }
@@ -141,6 +163,7 @@ export class GrokAccountManager {
             failures: 0,
             isRateLimited: false,
             rateLimitResetAt: null,
+            cooldownUntil: null,
             error: null
         });
         await this.#saveConfig();

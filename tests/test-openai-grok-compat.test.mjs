@@ -56,3 +56,67 @@ test('converts Anthropic text stream events to OpenAI chunks', () => {
     assert.equal(text[0].choices[0].delta.content, 'Hi');
     assert.equal(finish[0].choices[0].finish_reason, 'stop');
 });
+
+test('converts Anthropic tool_use blocks to OpenAI tool_calls', () => {
+    const response = anthropicToOpenAIResponse({
+        id: 'msg_tool',
+        model: 'grok-4.7',
+        content: [
+            { type: 'text', text: 'One moment' },
+            { type: 'tool_use', id: 'toolu_abc', name: 'get_weather', input: { city: 'SP' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 2, output_tokens: 1 }
+    }, 'grok-4.7');
+
+    const message = response.choices[0].message;
+    assert.equal(response.choices[0].finish_reason, 'tool_calls');
+    assert.equal(message.content, 'One moment');
+    assert.deepEqual(message.tool_calls, [{
+        id: 'toolu_abc',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"SP"}' }
+    }]);
+});
+
+test('tool-only responses use null content in OpenAI format', () => {
+    const response = anthropicToOpenAIResponse({
+        id: 'msg_tool_only',
+        model: 'grok-4.7',
+        content: [{ type: 'tool_use', id: 'toolu_xyz', name: 'lookup', input: {} }],
+        stop_reason: 'tool_use'
+    }, 'grok-4.7');
+
+    assert.equal(response.choices[0].message.content, null);
+    assert.equal(response.choices[0].message.tool_calls[0].function.arguments, '{}');
+});
+
+test('converts Anthropic tool_use stream events to OpenAI tool_calls chunks', () => {
+    const context = { id: 'chatcmpl_tool', model: 'grok-4.7', created: 1 };
+    const start = anthropicEventToOpenAIChunks({
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id: 'toolu_abc', name: 'get_weather', input: {} }
+    }, context);
+    const delta = anthropicEventToOpenAIChunks({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"city":"SP"}' }
+    }, context);
+    const finish = anthropicEventToOpenAIChunks({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' }
+    }, context);
+
+    assert.deepEqual(start[0].choices[0].delta.tool_calls, [{
+        index: 0,
+        id: 'toolu_abc',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '' }
+    }]);
+    assert.deepEqual(delta[0].choices[0].delta.tool_calls, [{
+        index: 0,
+        function: { arguments: '{"city":"SP"}' }
+    }]);
+    assert.equal(finish[0].choices[0].finish_reason, 'tool_calls');
+});
