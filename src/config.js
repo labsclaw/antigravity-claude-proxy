@@ -53,6 +53,8 @@ const DEFAULT_CONFIG = {
     maxCapacityRetries: 5,         // Max retries for capacity exhaustion
     switchAccountDelayMs: 5000,    // Delay before switching accounts on rate limit
     capacityBackoffTiersMs: [5000, 10000, 20000, 30000, 60000], // Progressive backoff tiers for capacity exhaustion
+    // Upstream #428: omit the obsolete [ignore] wrapper by default.
+    cloakMode: 'strip',
     modelMapping: {},
     // Antigravity client version sent to Cloud Code (X-Client-Version / User-Agent).
     // Empty = auto-detect from local Antigravity install, then hardcoded fallback.

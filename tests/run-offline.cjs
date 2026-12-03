@@ -6,7 +6,8 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const store = path.join(mkdtempSync(path.join(tmpdir(), 'ag-offline-')), 'signatures.json');
 const files = [
- 'test-session-hybrid.test.cjs', 'test-health-timeout.test.mjs',
+ 'test-session-hybrid.test.cjs', 'test-session-hybrid-health-isolation.test.cjs', 'test-health-timeout.test.mjs',
+ 'test-rate-limit-classification.test.cjs', 'test-rate-limit-client-error.test.cjs', 'test-handler-retry-exhaustion.test.cjs',
  'test-grok-bridge.test.cjs', 'test-openai-grok-compat.test.mjs',
  'test-caller-system-placement.test.mjs', 'test-system-prompt-placement.cjs',
  'test-identity-scrub.cjs', 'test-billing-header.cjs',

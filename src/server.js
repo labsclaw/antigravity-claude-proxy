@@ -172,20 +172,10 @@ function parseError(error) {
         statusCode = 401;
         errorMessage = 'Authentication failed. Make sure Antigravity is running with a valid token.';
     } else if (error.message.includes('429') || error.message.includes('RESOURCE_EXHAUSTED') || error.message.includes('QUOTA_EXHAUSTED')) {
-        errorType = 'invalid_request_error';  // Use invalid_request_error to force client to purge/stop
-        statusCode = 400;  // Use 400 to ensure client does not retry (429 and 529 trigger retries)
-
-        // Try to extract the quota reset time from the error
-        const resetMatch = error.message.match(/quota will reset after ([\dh\dm\ds]+)/i);
-        // Try to extract model from our error format "Rate limited on <model>" or JSON format
-        const modelMatch = error.message.match(/Rate limited on ([^.]+)\./) || error.message.match(/"model":\s*"([^"]+)"/);
-        const model = modelMatch ? modelMatch[1] : 'the model';
-
-        if (resetMatch) {
-            errorMessage = `RESOURCE_EXHAUSTED: You have exhausted your capacity on ${model}. Quota will reset after ${resetMatch[1]}.`;
-        } else {
-            errorMessage = `RESOURCE_EXHAUSTED: You have exhausted your capacity on ${model}. Please wait for your quota to reset.`;
-        }
+        // A generic upstream 429 does not establish depleted account balance.
+        // Preserve the observed reason, including any explicitly local cooldown.
+        errorType = 'rate_limit_error';
+        statusCode = 429;
     } else if (error.message.includes('invalid_request_error') || error.message.includes('INVALID_ARGUMENT')) {
         errorType = 'invalid_request_error';
         statusCode = 400;
@@ -680,7 +670,10 @@ app.post('/refresh-token', async (req, res) => {
 app.get('/v1/models', async (req, res) => {
     try {
         await ensureInitialized();
-        const { account } = accountManager.selectAccount();
+        // Catalog discovery must not consume a generation lease or depend on
+        // transient generation health scores (which can hide valid models).
+        accountManager.clearExpiredLimits();
+        const account = accountManager.getAvailableAccounts()[0];
         let models = { object: 'list', data: [] };
         if (account) {
             const token = await accountManager.getTokenForAccount(account);

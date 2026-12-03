@@ -173,8 +173,11 @@ export class SessionHybridStrategy extends BaseStrategy {
         if (account?.email) this.#healthTracker.recordSuccess(account.email);
     }
 
-    onRateLimit(account) {
-        if (account?.email) this.#healthTracker.recordRateLimit(account.email);
+    onRateLimit(account, modelId) {
+        // A model-scoped limit is already enforced by account.modelRateLimits.
+        // Penalizing account-wide health here blocks unrelated models and keeps
+        // the account excluded long after that model's cooldown has expired.
+        if (!modelId && account?.email) this.#healthTracker.recordRateLimit(account.email);
     }
 
     onFailure(account) {

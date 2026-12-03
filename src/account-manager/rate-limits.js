@@ -119,8 +119,8 @@ export function markRateLimited(accounts, email, resetMs = null, modelId) {
     const account = accounts.find(a => a.email === email);
     if (!account) return false;
 
-    // Store the ACTUAL reset time from the API
-    // This is used to decide whether to wait (short) or switch accounts (long)
+    // Store the retry duration chosen by the caller. It can come from upstream
+    // metadata or local backoff; it is not necessarily a confirmed quota reset.
     const actualResetMs = (resetMs && resetMs > 0) ? resetMs : DEFAULT_COOLDOWN_MS;
 
     if (!account.modelRateLimits) {
@@ -139,7 +139,7 @@ export function markRateLimited(accounts, email, resetMs = null, modelId) {
     // Log appropriately based on duration
     if (actualResetMs > DEFAULT_COOLDOWN_MS) {
         logger.warn(
-            `[AccountManager] Quota exhausted: ${email} (model: ${modelId}). Resets in ${formatDuration(actualResetMs)}`
+            `[AccountManager] Rate limited: ${email} (model: ${modelId}). Local retry cooldown: ${formatDuration(actualResetMs)}`
         );
     } else {
         logger.warn(
