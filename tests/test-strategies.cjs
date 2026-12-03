@@ -742,7 +742,7 @@ async function runTests() {
 
     test('HybridStrategy: onSuccess increases health', () => {
         const strategy = new HybridStrategy({
-            healthScore: { initial: 70, successReward: 5 }
+            healthScore: { initial: 70, successReward: 5, recoveryPerHour: 0 }
         });
         const account = { email: 'test@example.com' };
 
@@ -753,7 +753,7 @@ async function runTests() {
 
     test('HybridStrategy: onRateLimit decreases health', () => {
         const strategy = new HybridStrategy({
-            healthScore: { initial: 70, rateLimitPenalty: -10 }
+            healthScore: { initial: 70, rateLimitPenalty: -10, recoveryPerHour: 0 }
         });
         const account = { email: 'test@example.com' };
 
@@ -764,7 +764,7 @@ async function runTests() {
 
     test('HybridStrategy: onFailure decreases health and refunds token', () => {
         const strategy = new HybridStrategy({
-            healthScore: { initial: 70, failurePenalty: -20 },
+            healthScore: { initial: 70, failurePenalty: -20, recoveryPerHour: 0 },
             tokenBucket: { initialTokens: 10, maxTokens: 50 }
         });
         const accounts = createMockAccounts(1);
