@@ -8,8 +8,12 @@ import { join } from 'path';
 import { logger } from '../utils/logger.js';
 
 const GROK_CONFIG_PATH = join(homedir(), '.antigravity-grok-accounts.json');
-const GROK_RATE_LIMIT_COOLDOWN = 120_000;
+const GROK_RATE_LIMIT_COOLDOWN = 15 * 60_000;
+const GROK_FAILURE_COOLDOWN = 30_000;
+const GROK_FAILURE_RESET_MS = 30 * 60_000;
 const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
+const RATE_LIMIT_REASON = /rate.?limit|429|too many requests|usage limit|quota|try again later|capacity/i;
+
 
 export function hasGrokAuthFile(baseDir, existsSyncImpl = existsSync) {
     return existsSyncImpl(join(baseDir, '.grok', 'auth.json')) || existsSyncImpl(join(baseDir, 'auth.json'));
@@ -46,8 +50,10 @@ export class GrokAccountManager {
                 enabled: account.enabled !== false,
                 lastUsed: account.lastUsed || null,
                 failures: 0,
+                failuresResetAt: null,
                 isRateLimited: false,
                 rateLimitResetAt: null,
+                cooldownUntil: null,
                 error: null
             }));
             this.#strategy = data.strategy || 'round-robin';
@@ -81,9 +87,22 @@ export class GrokAccountManager {
     }
 
     selectAccount() {
+        const now = Date.now();
         const available = this.#accounts.filter(account => {
             if (!account.enabled) return false;
-            if (account.isRateLimited && account.rateLimitResetAt > Date.now()) return false;
+            if (account.isRateLimited) {
+                if (account.rateLimitResetAt > now) return false;
+                account.isRateLimited = false;
+                account.rateLimitResetAt = null;
+            }
+            if (account.cooldownUntil) {
+                if (account.cooldownUntil > now) return false;
+                account.cooldownUntil = null;
+            }
+            if (account.failuresResetAt && account.failuresResetAt <= now) {
+                account.failures = 0;
+                account.failuresResetAt = null;
+            }
             if (account.failures >= DEFAULT_MAX_CONSECUTIVE_FAILURES) return false;
             return this.#hasAuthFile(account.dir);
         });
@@ -102,20 +121,38 @@ export class GrokAccountManager {
     markRateLimited(alias, reason) {
         const account = this.#accounts.find(candidate => candidate.alias === alias);
         if (!account) return;
+        const now = Date.now();
         account.isRateLimited = true;
-        account.rateLimitResetAt = Date.now() + GROK_RATE_LIMIT_COOLDOWN;
-        account.failures = (account.failures || 0) + 1;
+        account.rateLimitResetAt = now + GROK_RATE_LIMIT_COOLDOWN;
         account.error = reason;
-        account.lastUsed = Date.now();
+        account.lastUsed = now;
         logger.warn(`[GrokAccountManager] ${alias} rate-limited: ${reason}`);
+    }
+
+    markFailure(alias, reason) {
+        const account = this.#accounts.find(candidate => candidate.alias === alias);
+        if (!account) return;
+        if (RATE_LIMIT_REASON.test(String(reason || ''))) {
+            this.markRateLimited(alias, reason);
+            return;
+        }
+        const now = Date.now();
+        account.failures = (account.failures || 0) + 1;
+        account.failuresResetAt = now + GROK_FAILURE_RESET_MS;
+        account.error = reason || null;
+        account.lastUsed = now;
+        account.cooldownUntil = now + GROK_FAILURE_COOLDOWN;
+        logger.warn(`[GrokAccountManager] ${alias} failed: ${reason || 'unknown error'}`);
     }
 
     markSuccess(alias) {
         const account = this.#accounts.find(candidate => candidate.alias === alias);
         if (!account) return;
         account.failures = 0;
+        account.failuresResetAt = null;
         account.isRateLimited = false;
         account.rateLimitResetAt = null;
+        account.cooldownUntil = null;
         account.error = null;
         account.lastUsed = Date.now();
     }
@@ -141,6 +178,7 @@ export class GrokAccountManager {
             failures: 0,
             isRateLimited: false,
             rateLimitResetAt: null,
+            cooldownUntil: null,
             error: null
         });
         await this.#saveConfig();

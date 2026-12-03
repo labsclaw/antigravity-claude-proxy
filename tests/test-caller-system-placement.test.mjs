@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCloudCodeRequest } from '../src/cloudcode/request-builder.js';
+import { ANTIGRAVITY_SYSTEM_INSTRUCTION } from '../src/constants.js';
 
 const build = (extra = {}) => buildCloudCodeRequest({
     model: 'gemini-4-hydrogen-sonar', max_tokens: 2048,
@@ -46,4 +47,35 @@ test('existing session-affinity parameter remains supported', () => {
     const b = build({ system: 'Second rules' });
     assert.equal(a.request.sessionId, b.request.sessionId);
     assert.equal(a.model, 'gemini-4-hydrogen-sonar');
+});
+
+test('cloak defaults to upstream strip and keeps caller rules and affinity', () => {
+    const previous = process.env.ANTIGRAVITY_CLOAK_MODE;
+    delete process.env.ANTIGRAVITY_CLOAK_MODE;
+    try {
+        const p = build({ system: 'Preserve caller constraints.' });
+        assert.deepEqual(p.request.systemInstruction.parts, [{ text: ANTIGRAVITY_SYSTEM_INSTRUCTION }]);
+        assert.ok(!JSON.stringify(p).includes('[ignore]'));
+        assert.match(p.request.contents[0].parts[0].text, /Preserve caller constraints/);
+        assert.equal(p.request.sessionId, build().request.sessionId);
+    } finally {
+        if (previous === undefined) delete process.env.ANTIGRAVITY_CLOAK_MODE;
+        else process.env.ANTIGRAVITY_CLOAK_MODE = previous;
+    }
+});
+
+test('cloak modes are explicit and unknown values cannot restore legacy', () => {
+    const previous = process.env.ANTIGRAVITY_CLOAK_MODE;
+    try {
+        for (const [mode, expected] of [['none', 0], ['neutral', 1], ['legacy', 2], ['typo', 1]]) {
+            process.env.ANTIGRAVITY_CLOAK_MODE = mode;
+            const p = build({ system: 'Keep all rules.' });
+            assert.equal(p.request.systemInstruction?.parts.length || 0, expected);
+            assert.equal(JSON.stringify(p).includes('[ignore]'), mode === 'legacy');
+            assert.match(p.request.contents[0].parts[0].text, /Keep all rules/);
+        }
+    } finally {
+        if (previous === undefined) delete process.env.ANTIGRAVITY_CLOAK_MODE;
+        else process.env.ANTIGRAVITY_CLOAK_MODE = previous;
+    }
 });

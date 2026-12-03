@@ -86,9 +86,20 @@ function finishReason(stopReason) {
 }
 
 export function anthropicToOpenAIResponse(response, requestedModel) {
-    const text = Array.isArray(response?.content)
-        ? response.content.filter(block => block?.type === 'text').map(block => block.text || '').join('')
-        : '';
+    const blocks = Array.isArray(response?.content) ? response.content : [];
+    const text = blocks.filter(block => block?.type === 'text').map(block => block.text || '').join('');
+    const toolCalls = blocks
+        .filter(block => block?.type === 'tool_use')
+        .map(block => ({
+            id: block.id || `call_${Date.now()}`,
+            type: 'function',
+            function: {
+                name: block.name,
+                arguments: JSON.stringify(block.input || {})
+            }
+        }));
+    const message = { role: 'assistant', content: toolCalls.length ? (text || null) : text };
+    if (toolCalls.length) message.tool_calls = toolCalls;
     const promptTokens = response?.usage?.input_tokens || 0;
     const completionTokens = response?.usage?.output_tokens || 0;
 
@@ -99,7 +110,7 @@ export function anthropicToOpenAIResponse(response, requestedModel) {
         model: response?.model || requestedModel,
         choices: [{
             index: 0,
-            message: { role: 'assistant', content: text },
+            message,
             finish_reason: finishReason(response?.stop_reason)
         }],
         usage: {
@@ -112,11 +123,30 @@ export function anthropicToOpenAIResponse(response, requestedModel) {
 
 export function anthropicEventToOpenAIChunks(event, { id, model, created }) {
     const base = { id, object: 'chat.completion.chunk', created, model };
+    const choice = delta => ({ index: 0, delta, finish_reason: null });
     if (event?.type === 'message_start') {
-        return [{ ...base, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }];
+        return [{ ...base, choices: [choice({ role: 'assistant' })] }];
     }
-    if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-        return [{ ...base, choices: [{ index: 0, delta: { content: event.delta.text || '' }, finish_reason: null }] }];
+    if (event?.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
+        const toolCall = {
+            index: event.index || 0,
+            id: event.content_block.id,
+            type: 'function',
+            function: { name: event.content_block.name, arguments: '' }
+        };
+        return [{ ...base, choices: [choice({ tool_calls: [toolCall] })] }];
+    }
+    if (event?.type === 'content_block_delta') {
+        if (event.delta?.type === 'text_delta') {
+            return [{ ...base, choices: [choice({ content: event.delta.text || '' })] }];
+        }
+        if (event.delta?.type === 'input_json_delta') {
+            const toolCall = {
+                index: event.index || 0,
+                function: { arguments: event.delta.partial_json || '' }
+            };
+            return [{ ...base, choices: [choice({ tool_calls: [toolCall] })] }];
+        }
     }
     if (event?.type === 'message_delta') {
         return [{ ...base, choices: [{ index: 0, delta: {}, finish_reason: finishReason(event.delta?.stop_reason) }] }];

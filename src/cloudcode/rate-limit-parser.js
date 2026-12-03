@@ -203,22 +203,23 @@ export function parseRateLimitReason(errorText, status) {
 
     const lower = (errorText || '').toLowerCase();
 
-    // Check for quota exhaustion (daily/hourly limits)
-    if (lower.includes('quota_exhausted') ||
-        lower.includes('quotaresetdelay') ||
-        lower.includes('quotaresettimestamp') ||
-        lower.includes('resource_exhausted') ||
-        lower.includes('daily limit') ||
-        lower.includes('quota exceeded')) {
-        return 'QUOTA_EXHAUSTED';
-    }
-
-    // Check for model capacity issues (temporary, retry quickly)
+    // Specific capacity evidence takes precedence over generic quota wording.
+    // Google also uses RESOURCE_EXHAUSTED for overload, throttling and other
+    // rejected requests, so that status alone cannot prove depleted balance.
     if (lower.includes('model_capacity_exhausted') ||
         lower.includes('capacity_exhausted') ||
         lower.includes('model is currently overloaded') ||
         lower.includes('service temporarily unavailable')) {
         return 'MODEL_CAPACITY_EXHAUSTED';
+    }
+
+    // Require explicit evidence of quota exhaustion (daily/hourly limits).
+    if (lower.includes('quota_exhausted') ||
+        lower.includes('quotaresetdelay') ||
+        lower.includes('quotaresettimestamp') ||
+        lower.includes('daily limit') ||
+        lower.includes('quota exceeded')) {
+        return 'QUOTA_EXHAUSTED';
     }
 
     // Check for rate limiting (per-minute limits)

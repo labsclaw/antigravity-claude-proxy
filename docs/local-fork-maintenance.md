@@ -1,5 +1,38 @@
 # Manutenção do fork local
 
+## Reparo de quota aparente, 03/12/2026
+
+Backport delimitado da correção upstream 3.2.1, PR #428: por padrão o builder
+envia apenas a identidade Antigravity, sem o wrapper histórico `[ignore]`.
+`cloakMode` aceita strip (padrão), neutral, none e legacy; a variável
+ANTIGRAVITY_CLOAK_MODE prevalece. Legacy é apenas diagnóstico de compatibilidade,
+pois o backend rejeita esse envelope com 429 mesmo com saldo. As instruções do
+cliente e a afinidade local continuam preservadas. Este fork não foi substituído
+integralmente pelo pacote npm 3.2.1.
+
+Session Hybrid mantém cooldown por modelo, mas 429 de um modelo identificado não
+derruba saúde global da conta. Falhas globais e contas inválidas continuam
+bloqueadas. Seleção sem candidato e sem espera termina explicitamente. O catálogo
+não reserva capacidade de geração nem depende de saúde transitória.
+
+RESOURCE_EXHAUSTED genérico não comprova saldo esgotado: sua classificação passa
+a UNKNOWN, sem escala de horas. Erros propagam HTTP 429 e preservam o motivo;
+timers locais são identificados como cooldowns, não resets confirmados do Google.
+Os handlers preservam o último erro retryable e limitam a soma das esperas a
+maxWaitBeforeErrorMs, inclusive com fallback. Esse orçamento não é um timeout
+total de rede ou geração. Cooldowns já persistidos não são apagados pelo reparo.
+
+Verificação causal independente: na mesma conta, modelo Hydrogen Sonar, endpoint
+daily SSE, max_tokens 2048 e mesmo prompt, legacy retornou 429; strip retornou
+200 com texto OK. Sondas com o pacote npm 3.2.1 limpo e com o fork corrigido
+geraram texto em 3.5 Flash Lite, 3.8 Flash Tiered e Hydrogen Sonar. Isso não
+certifica todas as variantes anunciadas pelo catálogo. Após ativar, verificar
+o endpoint normal e ferramenta via Gateway sem fallback, não só /health.
+
+Recuperação: base anterior b946ead. Reverter apenas este conjunto de commits e
+reiniciar somente antigravity-proxy; preservar contas, configuração e demais
+customizações. A instalação npm global não controla este serviço PM2.
+
 ## Atualização de 17/11/2026
 
 Integrado upstream tag v3.1.1 (252da0d), com dependências de produção atualizadas,
